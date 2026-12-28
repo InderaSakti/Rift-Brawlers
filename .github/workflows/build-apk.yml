@@ -1,0 +1,66 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Create Android project
+        run: |
+          mkdir www
+          test "$(wc -c < "Rift Brawlers.html")" -gt 1000000 || { echo "Rift Brawlers.html is empty or incomplete"; exit 1; }
+          cp "Rift Brawlers.html" www/index.html
+          npm init -y
+          npm install @capacitor/core@8 @capacitor/cli@8 @capacitor/android@8
+          npx cap init "Rift Brawlers" com.indera.riftbrawlers --web-dir www
+          npx cap add android
+
+      - name: Landscape and fullscreen
+        run: |
+          sed -i 's/android:name=".MainActivity"/android:name=".MainActivity" android:screenOrientation="sensorLandscape"/' android/app/src/main/AndroidManifest.xml
+          cat > android/app/src/main/java/com/indera/riftbrawlers/MainActivity.java <<'JAVA'
+          package com.indera.riftbrawlers;
+
+          import androidx.core.view.WindowCompat;
+          import androidx.core.view.WindowInsetsCompat;
+          import androidx.core.view.WindowInsetsControllerCompat;
+          import com.getcapacitor.BridgeActivity;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onWindowFocusChanged(boolean hasFocus) {
+                  super.onWindowFocusChanged(hasFocus);
+                  if (!hasFocus) return;
+                  WindowInsetsControllerCompat c =
+                      WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
+                  c.setSystemBarsBehavior(
+                      WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE);
+                  c.hide(WindowInsetsCompat.Type.systemBars());
+              }
+          }
+          JAVA
+
+      - name: Build
+        run: |
+          cd android
+          ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: RiftBrawlers-APK
+          path: android/app/build/outputs/apk/debug/app-debug.apk
